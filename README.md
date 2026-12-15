@@ -1,10 +1,12 @@
 # codex-model-watch
 
-本地监控 Codex 的模型使用、5h/7d 额度水位与容量拒单，并用探针即时验证「请求 A 却被悄悄换成 B」的模型偷换。纯 Python 标准库，数据不出本机。
+本地监控 Codex 的模型使用、5h/7d 额度水位与容量拒单，并用探针即时验证「请求 A 却被悄悄换成 B」的模型偷换。数据不出本机；读取 `.zst` 压缩日志需要系统 `libzstd` 或 Python `zstandard` 包。
 
 **中文** | [English](README.en.md)
 
-一个纯本地、零依赖的小工具：监控你 Codex 的**模型使用、额度水位、容量拒单**，并能**主动探测「模型偷换」**—— 你请求的是 A，服务端实际派出的却是 B。
+面板右上角可在中文与英文之间切换；选择会保存在当前浏览器中。
+
+一个纯本地的小工具：监控你 Codex 的**模型使用、额度水位、容量拒单**，并能**主动探测「模型偷换」**—— 你请求的是 A，服务端实际派出的却是 B。
 
 ![面板总览](screenshots/panel-overview.png)
 
@@ -32,10 +34,13 @@ OpenAI 在容量紧张时会启用 safety buffering 机制：你请求高端模�
 
 ### 1. 本地会话日志（零侵入、零额度消耗、全历史）
 
-Codex 会把每一轮会话事件写入本地文件：
+Codex 会把每一轮会话事件写入本地文件；工具扫描 `sessions/` 和 `archived_sessions/` 下的 `.jsonl` 与 `.jsonl.zst`：
 
 ```
 ~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl
+~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl.zst
+~/.codex/archived_sessions/**/*.jsonl
+~/.codex/archived_sessions/**/*.jsonl.zst
 ```
 
 每个 JSONL 行是一个事件，本工具增量解析其中四类：
@@ -65,7 +70,7 @@ Codex 会把每一轮会话事件写入本地文件：
 
 ## 快速开始
 
-要求：Python 3.8+（仅标准库，无需 pip install 任何东西）。Windows / macOS / Linux 均可。
+要求：Python 3.8+。普通 `.jsonl` 日志只需标准库；读取 `.zst` 还需要系统 `libzstd`（Windows/macOS/Linux 可用），也可安装 Python `zstandard` 包作为替代。
 
 ```bash
 git clone https://github.com/<you>/codex-model-watch.git
@@ -87,7 +92,7 @@ python codex_model_watch.py --demo
 | 参数 | 说明 |
 |---|---|
 | `--port 8787` | 本地网页端口 |
-| `--max-age-days 30` | 只解析最近 N 天的日志，`0` = 全部（首次扫描建议先限定天数，历史越大越慢） |
+| `--max-age-days N` | 只解析最近 N 天的日志；默认 `0` = 全部历史（首次全量扫描可能较慢） |
 | `--codex-home PATH` | Codex 主目录（默认 `~/.codex`） |
 | `--demo` | 内置演示数据，不读取真实日志 |
 | `--scan-only` | 只扫描解析并打印模型分布摘要，不启动网页 |
@@ -101,6 +106,8 @@ python codex_model_watch.py --demo
 2. 打开面板，在「偷换探针」区输入要验证的请求模型（例如 `gpt-6-astra`）；
 3. 点「立即探测」，几秒后显示：**请求 X → 实际派出 Y**，一致或被偷换一目了然；
 4. 探针历史会沉淀成偷换率曲线，配合定时任务（如每 2 小时一次）即可长期观察偷换窗口。
+
+若要验证服务端自报的模型名是否可信，可点「🔍 深度金丝雀」；它会用身份指纹、知识检查与推理表现进行交叉判定。
 
 ## 深度金丝雀（2026-10 新增：识破"自报造假"型软换）
 

@@ -1,10 +1,12 @@
 # codex-model-watch
 
-[中文](README.md) | **English**
+**中文** ([README.md](README.md)) | **English**
 
-A fully local dashboard for Codex: model usage, 5h/7d quota windows, capacity rejections — plus an active probe that catches silent model swaps (you asked for A, the server served B). Pure Python stdlib, 100% local.
+Use the language button in the dashboard's upper-right corner to switch between Chinese and English. Your choice is saved in the current browser.
 
-A fully local, zero-dependency tool that monitors your Codex **model usage, rate-limit windows, capacity rejections**, and **actively probes for silent model swaps** — you asked for model A, the server actually served model B.
+A fully local dashboard for Codex: model usage, 5h/7d quota windows, capacity rejections — plus an active probe that catches silent model swaps (you asked for A, the server served B). Data stays local; `.zst` logs require system `libzstd` or the Python `zstandard` package.
+
+A fully local tool that monitors your Codex **model usage, rate-limit windows, capacity rejections**, and **actively probes for silent model swaps** — you asked for model A, the server actually served model B.
 
 ![Dashboard](screenshots/panel-overview.png)
 
@@ -33,10 +35,13 @@ The tool has two independent data channels:
 
 ### 1. Local session logs (non-invasive, zero quota cost, full history)
 
-Codex writes every conversation turn to local files:
+Codex writes every conversation turn to local files. The tool scans `.jsonl` and `.jsonl.zst` files under both `sessions/` and `archived_sessions/`:
 
 ```
 ~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl
+~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl.zst
+~/.codex/archived_sessions/**/*.jsonl
+~/.codex/archived_sessions/**/*.jsonl.zst
 ```
 
 Each line is a JSON event. The tool incrementally parses four kinds of them:
@@ -69,7 +74,7 @@ click, or schedule it (e.g. every 2 hours) to observe swap windows over time.
 
 ## Quick start
 
-Requires Python 3.8+ (standard library only — nothing to pip install). Windows / macOS / Linux.
+Requires Python 3.8+. Plain `.jsonl` logs use only the standard library. Reading `.zst` files also requires system `libzstd` (available on Windows/macOS/Linux) or the Python `zstandard` package.
 
 ```bash
 git clone https://github.com/<you>/codex-model-watch.git
@@ -91,7 +96,7 @@ Your browser opens `http://127.0.0.1:8787` automatically.
 | Option | Description |
 |---|---|
 | `--port 8787` | Local dashboard port |
-| `--max-age-days 30` | Only parse the last N days of logs; `0` = everything (first full scan can be slow) |
+| `--max-age-days N` | Only parse the last N days of logs; default `0` = all history (the first full scan can be slow) |
 | `--codex-home PATH` | Codex home directory (default `~/.codex`) |
 | `--demo` | Built-in demo data, real logs are not touched |
 | `--scan-only` | Parse once, print a model breakdown summary, exit |
@@ -103,10 +108,12 @@ incrementally — nothing is counted twice.
 ## Using the probe
 
 1. Log in with Codex normally once (so `~/.codex/auth.json` exists and is fresh);
-2. Open the dashboard, type the model to verify in the "偷换探针" section (e.g. `gpt-6-astra`);
+2. Open the dashboard and enter the model to verify in the "Model swap probes" section (e.g. `gpt-6-astra`);
 3. Click the probe button — within seconds you get **requested X → actually served Y**;
 4. Probe history accumulates into a swap rate; schedule it (e.g. every 2 hours) to map the
    swap windows across the day.
+
+To check whether the server is reporting the model's identity accurately, click **Deep canary**. It cross-checks identity fingerprints, post-cutoff knowledge, reasoning depth, and answer correctness. This takes longer and uses more quota than the quick probe.
 
 ## Privacy
 
@@ -122,6 +129,7 @@ incrementally — nothing is counted twice.
   Codex CLI 0.153–0.155);
 - A probe result only describes that instant — during capacity crunches swapping turns
   on and off dynamically.
+- The dashboard supports Chinese and English; the selected language is stored in the browser.
 
 ## License
 
