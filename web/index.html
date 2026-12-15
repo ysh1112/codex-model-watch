@@ -23,6 +23,7 @@
   .topbar .right{margin-left:auto;display:flex;gap:8px;align-items:center}
   .iconbtn{width:32px;height:32px;border-radius:8px;border:1px solid var(--border);background:var(--card);
     color:var(--dim);cursor:pointer;font-size:14px;display:inline-flex;align-items:center;justify-content:center}
+  #langToggle{width:auto;padding:0 10px;font-size:12px}
   .iconbtn:hover{color:var(--txt);border-color:var(--border2)}
   #gen{color:var(--dim);font-size:12px}
   #demoBanner{display:none;margin-top:14px;background:rgba(224,182,79,.08);color:var(--warn);
@@ -85,53 +86,54 @@
 <body>
 <div class="wrap">
   <div class="topbar">
-    <div class="logo"><b>CODEX</b><span>model watch · 本地监控面板</span></div>
-    <span class="title">模型使用 · 额度水位 · 容量拒单 · 偷换探针</span>
+    <div class="logo"><b>CODEX</b><span data-i18n="model watch · Local dashboard">model watch · 本地监控面板</span></div>
+    <span class="title" data-i18n="Model usage · Quotas · Capacity errors · Model swap probes">模型使用 · 额度水位 · 容量拒单 · 偷换探针</span>
     <div class="right">
+      <button class="iconbtn" id="langToggle" title="Switch language" onclick="toggleLanguage()">English</button>
       <span id="gen">加载中…</span>
-      <button class="iconbtn" title="手动刷新" onclick="load()">⟳</button>
+      <button class="iconbtn" title="Refresh" data-i18n-title="Refresh" onclick="load()">⟳</button>
     </div>
   </div>
-  <div id="demoBanner">演示数据模式（--demo），并非真实使用记录</div>
+  <div id="demoBanner" data-i18n="Demo mode (--demo) — these are not real usage records">演示数据模式（--demo），并非真实使用记录</div>
 
   <div class="pagehead">
-    <h1>监控总览</h1>
+    <h1 data-i18n="Overview">监控总览</h1>
     <div class="chips" id="winBtns"></div>
   </div>
 
   <div class="cards" id="cards"></div>
 
-  <div class="panel"><h2>当前额度水位 · 来自本地日志 token_count 事件</h2><div id="quota"></div></div>
+  <div class="panel"><h2 data-i18n="Current quota usage · From local token_count events">当前额度水位 · 来自本地日志 token_count 事件</h2><div id="quota"></div></div>
 
-  <div class="panel"><h2>会话轮次 / 错误 · 按小时趋势</h2><canvas id="cTrend"></canvas></div>
+  <div class="panel"><h2 data-i18n="Turns / errors · Hourly trend">会话轮次 / 错误 · 按小时趋势</h2><canvas id="cTrend"></canvas></div>
 
-  <div class="panel"><h2>模型使用统计</h2>
+  <div class="panel"><h2 data-i18n="Model usage">模型使用统计</h2>
     <div style="overflow-x:auto"><table id="tModel"></table></div>
   </div>
 
   <div class="grid2">
-    <div class="panel"><h2>项目分布</h2><table id="tProj"></table></div>
-    <div class="panel"><h2>最近异常（含容量拒单）</h2><table id="tErr"></table></div>
+    <div class="panel"><h2 data-i18n="Projects">项目分布</h2><table id="tProj"></table></div>
+    <div class="panel"><h2 data-i18n="Recent errors (including capacity rejections)">最近异常（含容量拒单）</h2><table id="tErr"></table></div>
   </div>
 
-  <div class="panel"><h2>偷换探针
+  <div class="panel"><h2><span data-i18n="Model swap probes">偷换探针</span>
       <span id="pNote" style="margin-left:8px;color:var(--dim);font-size:11px;font-weight:400"></span>
     </h2>
     <div class="toolbar">
-      <span class="hint">请求模型</span>
-      <input class="pmodel" id="pModel" placeholder="例如 gpt-6-astra">
+      <span class="hint" data-i18n="Requested model">请求模型</span>
+      <input class="pmodel" id="pModel" placeholder="例如 gpt-6-astra" data-i18n-placeholder="e.g. gpt-6-astra">
       <button class="pgo" id="pGo" onclick="runProbe()">立即探测</button>
       <button class="pgo" id="pCanary" onclick="runCanary()">🔍 深度金丝雀</button>
-      <span class="hint">快探针读自报模型名（软换时不可信）；金丝雀测推理深度（能识破自报造假）</span>
+      <span class="hint" data-i18n="The quick probe reads the reported model (unreliable during silent rerouting); the canary tests reasoning depth">快探针读自报模型名（软换时不可信）；金丝雀测推理深度</span>
     </div>
     <div id="probeOut"></div>
-    <div class="legend"><span><i class="sq ok"></i>一致</span><span><i class="sq swap"></i>被偷换</span><span><i class="sq err"></i>失败/无结果</span><span style="margin-left:auto">最近 60 次探测</span></div>
+    <div class="legend"><span><i class="sq ok"></i><span data-i18n="Match">一致</span></span><span><i class="sq swap"></i><span data-i18n="Rerouted / suspicious">被偷换 / 可疑</span></span><span><i class="sq err"></i><span data-i18n="Failed / no result">失败 / 无结果</span></span><span style="margin-left:auto" data-i18n="Latest 60 probes">最近 60 次探测</span></div>
     <div class="squares" id="pSquares"></div>
     <div style="overflow-x:auto"><table id="tProbe"></table></div>
   </div>
 
-  <div class="foot">所有数据仅保存在本机（~/.codex-model-watch/）· 日志来自 ~/.codex/sessions/ 的本地会话记录 ·
-    已知限制：Codex 会把被偷换后的模型一致化写入本地日志，因此「偷换」只能靠探针即时验证，无法从历史日志还原</div>
+  <div class="foot"><span data-i18n="All data stays on this machine (~/.codex-model-watch/) · Logs are read from local sessions in ~/.codex/sessions/ ·">所有数据仅保存在本机（~/.codex-model-watch/）· 日志来自 ~/.codex/sessions/ 的本地会话记录 ·</span>
+    <span data-i18n="Limitation: Codex records the rerouted model in local logs, so swaps can only be verified with live probes, not reconstructed from history.">已知限制：Codex 会把被偷换后的模型一致化写入本地日志，因此「偷换」只能靠探针即时验证，无法从历史日志还原</span></div>
 </div>
 
 <script>/**
@@ -160,8 +162,117 @@ const charts={};
 const $=s=>document.querySelector(s);
 const fmt=n=>(n??0).toLocaleString();
 let winSec=24*3600;
-const WINS=[['最近 1 小时',3600],['6 小时',6*3600],['24 小时',24*3600],['7 天',7*86400],['全部',0]];
+const ZH={
+  'model watch · Local dashboard':'model watch · 本地监控面板',
+  'Model usage · Quotas · Capacity errors · Model swap probes':'模型使用 · 额度水位 · 容量拒单 · 偷换探针',
+  'Switch language':'切换语言','Refresh':'手动刷新',
+  'Demo mode (--demo) — these are not real usage records':'演示数据模式（--demo），并非真实使用记录',
+  'Overview':'监控总览',
+  'Current quota usage · From local token_count events':'当前额度水位 · 来自本地日志 token_count 事件',
+  'Turns / errors · Hourly trend':'会话轮次 / 错误 · 按小时趋势',
+  'Model usage':'模型使用统计','Projects':'项目分布',
+  'Recent errors (including capacity rejections)':'最近异常（含容量拒单）',
+  'Model swap probes':'偷换探针','Requested model':'请求模型','e.g. gpt-6-astra':'例如 gpt-6-astra',
+  'The quick probe reads the reported model (unreliable during silent rerouting); the canary tests reasoning depth':'快探针读自报模型名（软换时不可信）；金丝雀测推理深度（能识破自报造假）',
+  'Match':'一致','Rerouted / suspicious':'被偷换 / 可疑','Failed / no result':'失败 / 无结果',
+  'Latest 60 probes':'最近 60 次探测',
+  'All data stays on this machine (~/.codex-model-watch/) · Logs are read from local sessions in ~/.codex/sessions/ ·':'所有数据仅保存在本机（~/.codex-model-watch/）· 日志来自 ~/.codex/sessions/ 的本地会话记录 ·',
+  'Limitation: Codex records the rerouted model in local logs, so swaps can only be verified with live probes, not reconstructed from history.':'已知限制：Codex 会把被偷换后的模型一致化写入本地日志，因此「偷换」只能靠探针即时验证，无法从历史日志还原',
+  'Last hour':'最近 1 小时','6 hours':'6 小时','24 hours':'24 小时','7 days':'7 天','All time':'全部',
+  'Conversation turns':'会话轮次','total in history':'历史累计',
+  'Input tokens':'Token 输入','Output':'输出','Cache hits':'缓存命中',
+  'Capacity rejections':'容量拒单','Rejected due to upstream capacity':'上游容量不足直接拒绝',
+  'Other errors':'其他错误','Rate limits, network errors, etc.':'限流 / 网络等',
+  'Average turn duration':'平均轮时长','Includes tool calls':'含工具调用',
+  'Probe-detected swaps':'探针偷换','probes total':'次探测',
+  'No quota events (token_count) in the logs yet. Use Codex for a few turns and check again.':'日志中还没有额度事件（token_count），使用 Codex 跑几轮后出现',
+  'Resets ':'重置 ','Resets in ':'h 后重置','Sampled ':'采样时间 ',
+  ' (quota is the window usage percentage reported by Codex)':'（额度为 Codex 上报的窗口用量百分比）',
+  'Turns':'轮次','Errors':'错误','Model':'模型','Share':'占比','Input tok':'输入 tok','Output tok':'输出 tok',
+  'Avg. duration':'平均时长','Project':'项目','Tokens':'tokens','No project data':'暂无',
+  'Time':'时间','Type':'类型','Message':'消息','No errors ✓':'没有错误 ✓',
+  'rerouted':'偷换','canary suspects':'金丝雀可疑','Requested ':'请求 ',' → served ':' → 实际 ',
+  'No probe records yet':'还没有探测记录','Requested model':'请求模型','Served model':'实际派出',
+  'Result':'结果','Duration':'耗时','Canary':'金丝雀','reasoning ':'推理量',
+  'Rerouted':'被偷换','Failed':'失败',
+  'No probe records yet — enter a model name above and click "Probe now".':'还没有探测记录 —— 在上面输入模型名点「立即探测」试试',
+  'Updated ':'更新于 ',' · Demo data':' · 演示数据',
+  'Cannot connect to local server':'无法连接本地服务',
+  'Enter the model you want to probe first.':'先填写要探测的请求模型',
+  'Probe now':'立即探测','Probing…':'探测中…',
+  'Sending a minimal request to the Codex backend…':'正在向 Codex 后端发送最小请求…',
+  'Probe failed: ':'探测失败：','⚠ Rerouted: requested ':'⚠ 被偷换：请求 ',
+  ', served ':'，实际派出 ', '✓ Match: requested ':'✓ 一致：请求 ',
+  'Request failed: ':'请求失败：',
+  'Thinking…':'思考中…',
+  'Canary in progress: testing time to first token and reasoning depth (up to 3 minutes)…':'金丝雀飞行中：发一道推理题测首字延迟与推理深度（最长 3 分钟）…',
+  'Canary failed: ':'金丝雀失败：',
+  '⚠ Possible model substitution':'⚠ 疑似被换模型',
+  '⚠ Unable to verify (fingerprint unavailable)':'⚠ 无法定真伪（指纹未取到，别当真货）',
+  '✓ Clean fingerprint and deep reasoning (consistent with the requested model)':'✓ 指纹干净且深思考（真货特征）',
+  ': First token ':'：首字 ','ms · Reasoning ':'ms · 推理量 ',' · Answer ':' · 答案 ',
+  'correct ✓':'正确 ✓','incorrect ✗':'错误 ✗',' — verdict: ':' —— 判定 ',
+  '🔍 Deep canary':'🔍 深度金丝雀'
+};
+let language=localStorage.getItem('codex-model-watch-language')==='en'?'en':'zh';
+const t=s=>language==='zh'?(ZH[s]??s):s;
+function formatVerdict(value){
+  if(language==='en')return value
+    .replaceAll('疑似被换模型','Possible model substitution')
+    .replaceAll('仅自报cutoff≤2024，知识实测未出，不定罪','self-reported cutoff ≤2024 only; knowledge check unavailable')
+    .replaceAll('指纹与知识实测均未取到','fingerprint and knowledge checks unavailable')
+    .replaceAll('快而浅','fast and shallow').replaceAll('旧壳','legacy model')
+    .replaceAll('旧身份','legacy identity').replaceAll('截止后事实全不知','failed all post-cutoff knowledge checks')
+    .replaceAll('自报cutoff为幻觉','self-reported cutoff appears hallucinated')
+    .replaceAll('知识视野','Knowledge horizon').replaceAll('当代','contemporary')
+    .replaceAll('旧代','older generation').replaceAll('未知','unknown')
+    .replaceAll('参照全部采集失败','all reference samples failed')
+    .replaceAll('最像','Closest match').replaceAll('领先第二名','margin over runner-up')
+    .replaceAll('无法判定','Unable to identify').replaceAll('候选库可能不含真实模型','the candidate set may not include the actual model')
+    .replaceAll('过于接近','are too close').replaceAll('与','and').replaceAll('疑似同款顶包','likely the same substitute');
+  return value
+    .replaceAll('suspect(','疑似(').replaceAll('unknown(','无法确认(')
+    .replaceAll('error(','错误(').replaceAll('partial(','部分相似(')
+    .replaceAll('differs(','差异明显(').replace(/^ok/,'正常')
+    .replaceAll('fast and shallow','响应快且推理浅').replaceAll('legacy model','旧模型替身')
+    .replaceAll('legacy identity','旧身份').replaceAll('context=','上下文=')
+    .replaceAll('failed all post-cutoff knowledge checks','截止后知识检查均未通过')
+    .replaceAll('not contemporary: denies gpt-6','非当代模型：否认 gpt-6')
+    .replaceAll('claims ','自称 ').replaceAll('likely a 5.x substitute','可能是 5.x 替代模型')
+    .replaceAll('self-reported cutoff appears hallucinated','自报 cutoff 可能是幻觉')
+    .replaceAll('self-reported cutoff ≤2024 only; knowledge check unavailable','仅自报 cutoff ≤2024，知识检查不可用')
+    .replaceAll('fingerprint and knowledge checks unavailable','指纹与知识检查均不可用')
+    .replaceAll('incorrect answer','答案错误').replaceAll('Closest match','最接近')
+    .replaceAll('Unable to identify','无法识别').replaceAll('Inconclusive','无法确定')
+    .replaceAll('Knowledge horizon','知识范围').replaceAll('contemporary','当代')
+    .replaceAll('older generation','较旧代').replaceAll('unknown','未知')
+    .replaceAll('all reference samples failed','所有参照样本采集失败')
+    .replaceAll('margin over runner-up','领先第二名').replaceAll('the candidate set may not include the actual model','候选模型集可能不含实际模型')
+    .replaceAll(' and ',' 与 ').replaceAll('are too close','过于接近')
+    .replaceAll('likely the same substitute','可能是同一替代模型');
+}
+const WINS=[['Last hour',3600],['6 hours',6*3600],['24 hours',24*3600],['7 days',7*86400],['All time',0]];
 let dLast=null;
+function applyLanguage(){
+  document.documentElement.lang=language==='zh'?'zh-CN':'en';
+  document.querySelectorAll('[data-i18n]').forEach(el=>{el.textContent=t(el.dataset.i18n);});
+  document.querySelectorAll('[data-i18n-placeholder]').forEach(el=>{el.placeholder=t(el.dataset.i18nPlaceholder);});
+  document.querySelectorAll('[data-i18n-title]').forEach(el=>{el.title=t(el.dataset.i18nTitle);});
+  $('#langToggle').textContent=language==='zh'?'English':'中文';
+  $('#langToggle').title=t('Switch language');
+  document.querySelectorAll('#winBtns .chip').forEach(el=>{
+    const option=WINS.find(([,sec])=>String(sec)===el.dataset.w);
+    if(option)el.textContent=t(option[0]);
+  });
+  $('#pGo').textContent=t('Probe now');
+  $('#pCanary').textContent=t('🔍 Deep canary');
+  if(dLast)render(dLast);
+}
+function toggleLanguage(){
+  language=language==='zh'?'en':'zh';
+  localStorage.setItem('codex-model-watch-language',language);
+  applyLanguage();
+}
 const C={ok:'#46c47c',fail:'#ef6a5a',swap:'#e0b64f',accent:'#5b8def',grid:'rgba(144,137,124,.12)'};
 const MCOLORS=[['astra','#5b8def'],['sol','#46c47c'],['luna','#e0b64f'],['terra','#b07fe0'],['grok','#e08b5a']];
 function modelBadge(m){
@@ -170,7 +281,7 @@ function modelBadge(m){
   const color=hit?hit[1]:'#9a948a';
   return `<span class="mbadge" style="background:${color}">${m}</span>`;
 }
-const fmtDur=ms=>!ms?'—':(ms>90000?Math.round(ms/60000)+'分':Math.round(ms/1000)+'s');
+const fmtDur=ms=>!ms?'—':(ms>90000?Math.round(ms/60000)+(language==='zh'?'分':'m'):Math.round(ms/1000)+'s');
 const fmtTok=n=>n>=1e9?(n/1e9).toFixed(2)+'B':n>=1e6?(n/1e6).toFixed(1)+'M':n>=1000?(n/1000).toFixed(1)+'k':String(n);
 
 function render(d){
@@ -178,15 +289,15 @@ function render(d){
   const ps=d.probe_summary||{};
   const cov=d.coverage||{};
   $('#cards').innerHTML=
-    `<div class="card"><div class="k">会话轮次</div><div class="v ac">${fmt(s.turns)}</div><div class="s">历史累计 ${fmt(cov.turns_total||0)} 轮</div></div>`+
-    `<div class="card"><div class="k">Token 输入</div><div class="v">${fmtTok(s.tokens_in)}</div><div class="s">输出 ${fmtTok(s.tokens_out)} · 缓存命中 ${fmtTok(s.tokens_cached)}</div></div>`+
-    `<div class="card"><div class="k">容量拒单</div><div class="v ${s.capacity?'fail':''}">${fmt(s.capacity)}</div><div class="s">上游容量不足直接拒绝</div></div>`+
-    `<div class="card"><div class="k">其他错误</div><div class="v ${Math.max(0,(s.errors||0)-(s.capacity||0))?'swap':''}">${fmt(Math.max(0,(s.errors||0)-(s.capacity||0)))}</div><div class="s">限流 / 网络等</div></div>`+
-    `<div class="card"><div class="k">平均轮时长</div><div class="v">${fmtDur(s.avg_duration_ms)}</div><div class="s">含工具调用</div></div>`+
-    `<div class="card"><div class="k">探针偷换</div><div class="v ${ps.swapped?'fail':'ok'}">${fmt(ps.swapped||0)}</div><div class="s">共 ${fmt(ps.total||0)} 次探测</div></div>`;
+    `<div class="card"><div class="k">${t('Conversation turns')}</div><div class="v ac">${fmt(s.turns)}</div><div class="s">${fmt(cov.turns_total||0)} ${t('total in history')}</div></div>`+
+    `<div class="card"><div class="k">${t('Input tokens')}</div><div class="v">${fmtTok(s.tokens_in)}</div><div class="s">${t('Output')} ${fmtTok(s.tokens_out)} · ${t('Cache hits')} ${fmtTok(s.tokens_cached)}</div></div>`+
+    `<div class="card"><div class="k">${t('Capacity rejections')}</div><div class="v ${s.capacity?'fail':''}">${fmt(s.capacity)}</div><div class="s">${t('Rejected due to upstream capacity')}</div></div>`+
+    `<div class="card"><div class="k">${t('Other errors')}</div><div class="v ${Math.max(0,(s.errors||0)-(s.capacity||0))?'swap':''}">${fmt(Math.max(0,(s.errors||0)-(s.capacity||0)))}</div><div class="s">${t('Rate limits, network errors, etc.')}</div></div>`+
+    `<div class="card"><div class="k">${t('Average turn duration')}</div><div class="v">${fmtDur(s.avg_duration_ms)}</div><div class="s">${t('Includes tool calls')}</div></div>`+
+    `<div class="card"><div class="k">${t('Probe-detected swaps')}</div><div class="v ${ps.swapped?'fail':'ok'}">${fmt(ps.swapped||0)}</div><div class="s">${fmt(ps.total||0)} ${t('probes total')}</div></div>`;
   const q=(d.quota&&d.quota.latest)||null;
   const qEl=$('#quota');
-  if(!q){qEl.innerHTML='<span style="color:var(--dim)">日志中还没有额度事件（token_count），使用 Codex 跑几轮后出现</span>';}
+  if(!q){qEl.innerHTML=`<span style="color:var(--dim)">${t('No quota events (token_count) in the logs yet. Use Codex for a few turns and check again.')}</span>`;}
   else{
     let raw={};try{raw=JSON.parse(q.raw||'{}');}catch(e){}
     const bar=(tag,v,sub)=>{
@@ -197,10 +308,10 @@ function render(d){
         `<span class="pct" style="color:${col}">${v==null?'?':Math.round(w)}%</span>`+
         `<span class="hint">${sub||''}</span></div>`;};
     const p=raw.primary||{}, sec=raw.secondary||{};
-    const rs=v=>{if(v==null)return'';if(v.reset_at)return '重置 '+String(v.reset_at).slice(0,16).replace('T',' ');
-      if(v.reset_after_seconds!=null)return Math.round(v.reset_after_seconds/3600)+'h 后重置';return '';};
+    const rs=v=>{if(v==null)return'';if(v.reset_at)return t('Resets ')+String(v.reset_at).slice(0,16).replace('T',' ');
+      if(v.reset_after_seconds!=null)return t('Resets in ')+Math.round(v.reset_after_seconds/3600)+'h';return '';};
     qEl.innerHTML=bar('5h',q.primary_used,rs(p))+bar('7d',q.secondary_used,rs(sec))+
-      `<div class="hint" style="margin-top:4px">采样时间 ${String(q.ts).slice(0,19).replace('T',' ')}（额度为 Codex 上报的窗口用量百分比）</div>`;
+      `<div class="hint" style="margin-top:4px">${t('Sampled ')}${String(q.ts).slice(0,19).replace('T',' ')}${t(' (quota is the window usage percentage reported by Codex)')}</div>`;
   }
   const h=d.hourly||[];
   const step=Math.max(1,Math.ceil(h.length/160));
@@ -209,49 +320,49 @@ function render(d){
   const mk=(label,data,color,fill)=>({label,data,borderColor:color,backgroundColor:fill?color+'20':'transparent',
     borderWidth:1.6,pointRadius:0,tension:.3,fill:!!fill});
   const tCfg={type:'line',data:{labels,datasets:[
-    mk('轮次',pts.map(p=>p.turns),C.ok,true),
-    mk('错误',pts.map(p=>p.errors),C.fail)]},
+    mk(t('Turns'),pts.map(p=>p.turns),C.ok,true),
+    mk(t('Errors'),pts.map(p=>p.errors),C.fail)]},
     options:{plugins:{legend:{labels:{boxWidth:12}}},
       scales:{x:{grid:{display:false},ticks:{maxTicksLimit:12,color:C.grid}},y:{beginAtZero:true,grid:{color:C.grid}}}}};
   charts.t?.destroy();charts.t=new Chart($('#cTrend'),tCfg);
   const models=d.models||[];
   const tot=models.reduce((a,m)=>a+m.turns,0)||1;
-  $('#tModel').innerHTML='<tr><th>模型</th><th>轮次</th><th>占比</th><th>输入 tok</th><th>输出 tok</th><th>平均时长</th><th>错误</th></tr>'+
+  $('#tModel').innerHTML=`<tr><th>${t('Model')}</th><th>${t('Turns')}</th><th>${t('Share')}</th><th>${t('Input tok')}</th><th>${t('Output tok')}</th><th>${t('Avg. duration')}</th><th>${t('Errors')}</th></tr>`+
     models.map(m=>`<tr><td>${modelBadge(m.model)}</td><td>${fmt(m.turns)}</td>
       <td style="text-align:left"><span class="sharebar" style="width:${m.share||0}%"></span>${m.share||0}%</td>
       <td>${fmtTok(m.tin)}</td><td>${fmtTok(m.tout)}</td><td>${fmtDur(m.avg_dur)}</td>
       <td>${m.errors?`<span class="badge b-bad">${m.errors}</span>`:'0'}</td></tr>`).join('');
   const pr=d.projects||[];
-  $('#tProj').innerHTML='<tr><th>项目</th><th>轮次</th><th>tokens</th></tr>'+
-    (pr.length?pr.map(p=>`<tr><td>${p.project}</td><td>${fmt(p.turns)}</td><td>${fmtTok(p.tokens)}</td></tr>`).join(''):'<tr><td style="color:var(--dim)">暂无</td></tr>');
+  $('#tProj').innerHTML=`<tr><th>${t('Project')}</th><th>${t('Turns')}</th><th>${t('Tokens')}</th></tr>`+
+    (pr.length?pr.map(p=>`<tr><td>${p.project}</td><td>${fmt(p.turns)}</td><td>${fmtTok(p.tokens)}</td></tr>`).join(''):`<tr><td style="color:var(--dim)">${t('No project data')}</td></tr>`);
   const er=d.errors_recent||[];
-  $('#tErr').innerHTML='<tr><th>时间</th><th>模型</th><th>类型</th><th>消息</th></tr>'+
+  $('#tErr').innerHTML=`<tr><th>${t('Time')}</th><th>${t('Model')}</th><th>${t('Type')}</th><th>${t('Message')}</th></tr>`+
     (er.length?er.slice(0,12).map(e=>`<tr><td>${String(e.ts).slice(5,16).replace('T',' ')}</td><td>${modelBadge(e.model)}</td>
       <td><span class="badge ${e.error_kind==='capacity'||e.error_kind==='server_overloaded'?'b-bad':'b-warn'}">${e.error_kind}</span></td>
-      <td style="text-align:left;color:var(--dim);font-size:12px;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${(e.error_msg||'').replace(/"/g,'')}">${e.error_msg||''}</td></tr>`).join(''):'<tr><td style="color:var(--ok)">没有错误 ✓</td></tr>');
+      <td style="text-align:left;color:var(--dim);font-size:12px;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${(e.error_msg||'').replace(/"/g,'')}">${e.error_msg||''}</td></tr>`).join(''):`<tr><td style="color:var(--ok)">${t('No errors ✓')}</td></tr>`);
   const probes=d.probes||[];
-  $('#pNote').textContent=`共 ${fmt(ps.total||0)} 次探测 · 偷换 ${fmt(ps.swapped||0)} · 金丝雀可疑 ${fmt(ps.suspect||0)}`;
+  $('#pNote').textContent=`${fmt(ps.total||0)} ${t('probes total')} · ${fmt(ps.swapped||0)} ${t('rerouted')} · ${fmt(ps.suspect||0)} ${t('canary suspects')}`;
   $('#pSquares').innerHTML=probes.slice(0,60).reverse().map(p=>{
     const cls=p.verdict&&p.verdict.startsWith('suspect')?'swap':(p.swapped?'swap':(p.served?'ok':'err'));
-    const info=`${String(p.ts).slice(5,16).replace('T',' ')} · 请求 ${p.requested} → 实际 ${p.served||p.error||'?'}${p.verdict?' · '+p.verdict:''}`;
-    return `<span class="sq ${cls}" title="${info}"></span>`;}).join('')||'<span class="hint">还没有探测记录</span>';
-  $('#tProbe').innerHTML='<tr><th>时间</th><th>请求模型</th><th>实际派出</th><th>结果</th><th>耗时</th><th>金丝雀</th></tr>'+
+    const info=`${String(p.ts).slice(5,16).replace('T',' ')} · ${t('Requested ')}${p.requested}${t(' → served ')}${p.served||p.error||'?'}${p.verdict?' · '+formatVerdict(p.verdict):''}`;
+    return `<span class="sq ${cls}" title="${info}"></span>`;}).join('')||`<span class="hint">${t('No probe records yet')}</span>`;
+  $('#tProbe').innerHTML=`<tr><th>${t('Time')}</th><th>${t('Requested model')}</th><th>${t('Served model')}</th><th>${t('Result')}</th><th>${t('Duration')}</th><th>${t('Canary')}</th></tr>`+
     (probes.length?probes.slice(0,15).map(p=>{
       const sw=p.swapped;
-      const canary=p.verdict?(`<span class="badge ${p.verdict.startsWith('suspect')?'b-bad':'b-ok'}">${p.verdict}</span>`+
-        (p.ttft_ms?`<span style="color:var(--dim);font-size:11px"> ${p.ttft_ms}ms/推理${p.reasoning??'?'}</span>`:'')):'—';
+      const canary=p.verdict?(`<span class="badge ${p.verdict.startsWith('suspect')?'b-bad':'b-ok'}">${formatVerdict(p.verdict)}</span>`+
+        (p.ttft_ms?`<span style="color:var(--dim);font-size:11px"> ${p.ttft_ms}ms / ${t('reasoning ')}${p.reasoning??'?'}</span>`:'')):'—';
       return `<tr><td>${String(p.ts).slice(5,16).replace('T',' ')}</td><td>${modelBadge(p.requested)}</td>
         <td style="color:${sw?'var(--fail)':'var(--ok)'}">${p.served||(p.error?'<span style="color:var(--dim)">'+(p.error||'').slice(0,40)+'</span>':'?')}</td>
-        <td>${sw?'<span class="badge b-bad">被偷换</span>':(p.served?'<span class="badge b-ok">一致</span>':'<span class="badge b-off">'+(p.error?'失败':'?')+'</span>')}</td>
-        <td>${p.latency_ms?fmtDur(p.latency_ms):'—'}</td><td>${canary}</td></tr>`;}).join(''):'<tr><td style="color:var(--dim)">还没有探测记录 —— 在上面输入模型名点「立即探测」试试</td></tr>');
+        <td>${sw?`<span class="badge b-bad">${t('Rerouted')}</span>`:(p.served?`<span class="badge b-ok">${t('Match')}</span>`:`<span class="badge b-off">${p.error?t('Failed'):'?'}</span>`)}</td>
+        <td>${p.latency_ms?fmtDur(p.latency_ms):'—'}</td><td>${canary}</td></tr>`;}).join(''):`<tr><td style="color:var(--dim)">${t('No probe records yet — enter a model name above and click "Probe now".')}</td></tr>`);
 }
 
 async function load(){
   let d;
   try{d=await(await fetch('/api/data?days='+Math.ceil(winSec/86400))).json();}
-  catch(e){$('#gen').textContent='无法连接本地服务';return;}
+  catch(e){$('#gen').textContent=t('Cannot connect to local server');return;}
   dLast=d;
-  $('#gen').textContent='更新于 '+String(d.meta.generated_at||'').slice(0,19).replace('T',' ')+(d.meta.demo?' · 演示数据':'');
+  $('#gen').textContent=t('Updated ')+String(d.meta.generated_at||'').slice(0,19).replace('T',' ')+(d.meta.demo?t(' · Demo data'):'');
   $('#demoBanner').style.display=d.meta.demo?'block':'none';
   render(d);
 }
@@ -263,52 +374,53 @@ function setWin(sec){
 }
 (function(){
   const el=$('#winBtns');
-  el.innerHTML=WINS.map(([lab,sec])=>`<button type="button" class="chip ${sec===winSec?'on':''}" data-w="${sec}" onclick="setWin(${sec})">${lab}</button>`).join('');
+  el.innerHTML=WINS.map(([lab,sec])=>`<button type="button" class="chip ${sec===winSec?'on':''}" data-w="${sec}" onclick="setWin(${sec})">${t(lab)}</button>`).join('');
 })();
 
 async function runProbe(){
   const inp=$('#pModel');
   const model=(inp.value||'').trim();
   const out=$('#probeOut');
-  if(!model){out.innerHTML='<span style="color:var(--warn)">先填写要探测的请求模型</span>';return;}
-  const btn=$('#pGo');btn.disabled=true;btn.textContent='探测中…';
-  out.innerHTML='<span style="color:var(--dim)">正在向 Codex 后端发送最小请求…</span>';
+  if(!model){out.innerHTML=`<span style="color:var(--warn)">${t('Enter the model you want to probe first.')}</span>`;return;}
+  const btn=$('#pGo');btn.disabled=true;btn.textContent=t('Probing…');
+  out.innerHTML=`<span style="color:var(--dim)">${t('Sending a minimal request to the Codex backend…')}</span>`;
   try{
     const r=await(await fetch('/api/probe',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({model})})).json();
-    if(r.error){out.innerHTML='<span style="color:var(--fail)">探测失败：'+r.error+'</span>';}
-    else if(r.swapped){out.innerHTML=`<span style="color:var(--fail)">⚠ 被偷换：请求 ${r.requested}，实际派出 ${r.served}（${r.latency_ms}ms）</span>`;}
-    else{out.innerHTML=`<span style="color:var(--ok)">✓ 一致：请求 ${r.requested}，实际派出 ${r.served}（${r.latency_ms}ms）</span>`;}
+    if(r.error){out.innerHTML=`<span style="color:var(--fail)">${t('Probe failed: ')}${r.error}</span>`;}
+    else if(r.swapped){out.innerHTML=`<span style="color:var(--fail)">${t('⚠ Rerouted: requested ')}${r.requested}${t(', served ')}${r.served} (${r.latency_ms}ms)</span>`;}
+    else{out.innerHTML=`<span style="color:var(--ok)">${t('✓ Match: requested ')}${r.requested}${t(', served ')}${r.served} (${r.latency_ms}ms)</span>`;}
     load();
-  }catch(e){out.innerHTML='<span style="color:var(--fail)">请求失败：'+e+'</span>';}
-  btn.disabled=false;btn.textContent='立即探测';
+  }catch(e){out.innerHTML=`<span style="color:var(--fail)">${t('Request failed: ')}${e}</span>`;}
+  btn.disabled=false;btn.textContent=t('Probe now');
 }
 
 async function runCanary(){
   const inp=$('#pModel');
   const model=(inp.value||'').trim();
   const out=$('#probeOut');
-  if(!model){out.innerHTML='<span style="color:var(--warn)">先填写要探测的请求模型</span>';return;}
-  const btn=$('#pCanary');btn.disabled=true;btn.textContent='思考中…';
-  out.innerHTML='<span style="color:var(--dim)">金丝雀飞行中：发一道推理题测首字延迟与推理深度（最长 3 分钟）…</span>';
+  if(!model){out.innerHTML=`<span style="color:var(--warn)">${t('Enter the model you want to probe first.')}</span>`;return;}
+  const btn=$('#pCanary');btn.disabled=true;btn.textContent=t('Thinking…');
+  out.innerHTML=`<span style="color:var(--dim)">${t('Canary in progress: testing time to first token and reasoning depth (up to 3 minutes)…')}</span>`;
   try{
     const r=await(await fetch('/api/probe',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({model,canary:true})})).json();
-    if(r.error){out.innerHTML='<span style="color:var(--fail)">金丝雀失败：'+r.error+'</span>';}
+    if(r.error){out.innerHTML=`<span style="color:var(--fail)">${t('Canary failed: ')}${r.error}</span>`;}
     else{
       const bad=r.verdict.startsWith('suspect');
       const unk=r.verdict.startsWith('unknown');
-      const head=bad?'<span style="color:var(--fail)">⚠ 疑似被换模型</span>'
-        :(unk?'<span style="color:var(--warn)">⚠ 无法定真伪（指纹未取到，别当真货）</span>'
-             :'<span style="color:var(--ok)">✓ 指纹干净且深思考（真货特征）</span>');
+      const head=bad?`<span style="color:var(--fail)">${t('⚠ Possible model substitution')}</span>`
+        :(unk?`<span style="color:var(--warn)">${t('⚠ Unable to verify (fingerprint unavailable)')}</span>`
+             :`<span style="color:var(--ok)">${t('✓ Clean fingerprint and deep reasoning (consistent with the requested model)')}</span>`);
       out.innerHTML=head+
-        `：首字 ${r.ttft_ms}ms · 推理量 ${r.reasoning??'?'} · 答案${r.correct?'正确 ✓':'错误 ✗'} —— 判定 ${r.verdict}`;
+        `${t(': First token ')}${r.ttft_ms}ms${t('ms · Reasoning ')}${r.reasoning??'?'}${t(' · Answer ')}${t(r.correct?'correct ✓':'incorrect ✗')}${t(' — verdict: ')}${formatVerdict(r.verdict)}`;
     }
     load();
-  }catch(e){out.innerHTML='<span style="color:var(--fail)">请求失败：'+e+'</span>';}
-  btn.disabled=false;btn.textContent='🔍 深度金丝雀';
+  }catch(e){out.innerHTML=`<span style="color:var(--fail)">${t('Request failed: ')}${e}</span>`;}
+  btn.disabled=false;btn.textContent=t('🔍 Deep canary');
 }
 
+applyLanguage();
 load();setInterval(load,60000);
 </script>
 </body>

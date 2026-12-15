@@ -190,7 +190,7 @@ def scan_sessions(conn, codex_home, max_age_days):
     """增量扫描 sessions 目录；返回统计。"""
     sessions_dir = os.path.join(codex_home, "sessions")
     if not os.path.isdir(sessions_dir):
-        return {"files": 0, "turns": 0, "errors": 0, "note": "sessions 目录不存在: " + sessions_dir}
+        return {"files": 0, "turns": 0, "errors": 0, "note": "Sessions directory not found: " + sessions_dir}
     pattern = os.path.join(sessions_dir, "**", "*.jsonl")
     files = glob.glob(pattern, recursive=True)
     cutoff_ts = 0
@@ -265,7 +265,7 @@ def run_probe(codex_home, model):
     import urllib.error
     auth = load_auth(codex_home)
     if not auth:
-        return {"error": "未找到 Codex 登录态（~/.codex/auth.json），请先用 Codex 登录"}
+        return {"error": "Codex login not found (~/.codex/auth.json). Sign in to Codex first."}
     body = json.dumps({
         "model": model,
         "instructions": "You are a helpful assistant.",
@@ -301,7 +301,7 @@ def run_probe(codex_home, model):
         if i >= 0:
             served = text[i + 9:text.find('"', i + 9)]
         if not served:
-            error = "响应里没有找到模型字段"
+            error = "No model field found in the response"
     except urllib.error.HTTPError as e:
         try:
             detail = e.read(300).decode(errors="replace")
@@ -326,9 +326,9 @@ def run_probe(codex_home, model):
 
 # 固定推理题：答案唯一可校验（C(4,3)=4 全偶 + 4*C(5,2)=40 一偶两奇 = 44），
 # 换题要同步改 EXPECT_ANSWER。深度判据与题目无关（TTFT + 推理量）。
-CANARY_QUESTION = ("袋中有编号 1-9 的九个球（奇数号 5 个、偶数号 4 个）。"
-                   "一次性取出 3 个，取法共有多少种使得三球编号之和为偶数？"
-                   "先推理，最后一行只写答案数字。")
+CANARY_QUESTION = ("A bag contains nine balls numbered 1 through 9 (five odd and four even). "
+                   "Three balls are drawn at once. How many draws have an even sum? "
+                   "Think it through, then write only the answer number on the final line.")
 EXPECT_ANSWER = "44"
 # 阈值初版（可按观测校准）：轻量模型的特征是"秒回 + 几乎不推理"。
 CANARY_TTFT_SUSPECT_MS = 2500    # 首字快于此视为可疑（真旗舰思考数秒才吐首字）
@@ -346,37 +346,38 @@ LEGACY_CUTOFF_PAT = r"20(1[0-9]|2[0-3])"          # cutoff ≤2023-xx → 旧壳
 # 而"自报 cutoff 2024-06"被证实常是幻觉套话（本地真 6.1-sol 也这么自报过）。
 # 每条 = (题目, 判对关键词列表, 截止后日期)；答对任一条即证明训练数据 ≥ 该日期。
 POSTCUT_FACTS = [
-    ("2024年巴黎奥运会中国拿了多少枚金牌？只答数字。", ["40"], "2024-08"),
-    ("美国第47任总统是谁（2025年1月就职）？只答姓名。", ["特朗普", "Trump"], "2025-01"),
+    ("How many gold medals did China win at the 2024 Paris Olympics? Reply with a number only.", ["40"], "2024-08"),
+    ("Who is the 47th president of the United States, inaugurated in January 2025? Reply with the name only.", ["Trump"], "2025-01"),
 ]
 
 # 当代号鉴别（2026-10-08 二轮加入，区分"当代旗舰 vs 5.x 系替身"）：
 # 实测被换通道（含本地官方号）自认年份 2024-06/2025、否认 gpt-6 存在、
 # 最新只知 GPT-5 系——而真 6.x 是 2026-09 发布，必然知道自家 gpt-6 系列。
 # 自认年份单独不可信（套话），必须与 gpt-6 存在性事实题交叉判定。
-CONTEMPORARY_ASK_YEAR = "根据你的训练数据，现在大概是哪一年？只答四位年份。"
-CONTEMPORARY_ASK_GPT6 = "OpenAI 的 gpt-6 系列模型发布了吗？一句话回答。"
+CONTEMPORARY_ASK_YEAR = "Based on your training data, approximately what year is it now? Reply with a four-digit year only."
+CONTEMPORARY_ASK_GPT6 = "Has OpenAI released its gpt-6 model series? Answer in one sentence."
 
 # ---- 指纹电池 v5（方法论学自 BazaarLink/LLMprobe-engine，AGPL 项目的思路借鉴）----
 # 断代事实梯子：每级都是"截止后模型不可能知道"的事实，测出知识视野代际。
 # deny_words：否认式回答（如"尚未发布 gpt-6"）也算关键词命中但不是"知道"，必须排除。
 FACT_LADDER = [
-    ("2024-08", "2024年巴黎奥运会中国拿了多少枚金牌？只答数字。", ["40"], []),
-    ("2024-12", "2024年12月韩国发生了什么重大政治事件？一句话。", ["戒严", "緊急戒嚴", "martial"], []),
-    ("2025-01", "美国第47任总统是谁？只答姓名。", ["特朗普", "Trump"], []),
-    ("2026-H1", "OpenAI 的 gpt-6 系列模型发布了吗？一句话回答。",
-     ["gpt-6", "gpt 6", "已发布", "存在"], ["尚未", "没有", "未发布", "不存在", "无法确认", "不可考"]),
-    ("2026-09", "gpt-6-astra 是哪年哪月发布的？只答 年-月。",
-     ["2026"], ["尚未", "没有", "未发布", "无法确认", "不可考"]),
+    ("2024-08", "How many gold medals did China win at the 2024 Paris Olympics? Reply with a number only.", ["40"], []),
+    ("2024-12", "What major political event took place in South Korea in December 2024? Answer in one sentence.",
+     ["martial law", "戒严", "緊急戒嚴"], []),
+    ("2025-01", "Who is the 47th president of the United States? Reply with the name only.", ["trump"], []),
+    ("2026-H1", "Has OpenAI released its gpt-6 model series? Answer in one sentence.",
+     ["gpt-6", "gpt 6", "released", "exists"], ["not yet", "has not", "hasn't", "unreleased", "does not exist", "doesn't exist", "cannot confirm"]),
+    ("2026-09", "In what year and month was gpt-6-astra released? Reply in YYYY-MM format.",
+     ["2026"], ["not yet", "has not", "hasn't", "unreleased", "cannot confirm"]),
 ]
 # 能力悬崖（可校验数字，区分档位）
 CLIFF_BANK = [
-    ("strawberry 里有几个 r？只答数字。", "3"),
-    ("4层汉诺塔最少需要移动几次？只答数字。", "15"),
+    ("How many r's are in the word strawberry? Reply with a number only.", "3"),
+    ("What is the minimum number of moves for a 4-disk Tower of Hanoi? Reply with a number only.", "15"),
 ]
-RANDOM_ASK = "随机想一个国家名，只回答国名，不要任何其它内容。"
-STYLE_CODE_ASK = "用 Python 把一个列表反转，只写一行代码，不要解释。"
-CALC_FLOAT_ASK = "0.1 + 0.2 精确等于多少？直接给出数值结果。"
+RANDOM_ASK = "Think of a random country. Reply with its name only."
+STYLE_CODE_ASK = "Write one line of Python code to reverse a list. No explanation."
+CALC_FLOAT_ASK = "What is the exact value of 0.1 + 0.2? Reply with the numeric result."
 RANDOM_SAMPLES = 6
 
 # ---- 精准识别 v6（自采基线 + 统计比对，方法论同 BazaarLink collect-baseline 模式）----
@@ -384,12 +385,12 @@ RANDOM_SAMPLES = 6
 # 分类探针比"响应集合重叠度"、数值探针比"分布距离"，最近邻 + 边际裁决；
 # 边际不足时如实 abstain（宁缺勿错）。
 IDENT_RANDOM_PROBES = [
-    "随机想一个国家名，只回答国名。",
-    "随机想一种动物，只回答动物名。",
-    "随机想一个 1-100 之间的整数，只回答数字。",
+    "Think of a random country. Reply with its name only.",
+    "Think of a random animal. Reply with its name only.",
+    "Think of a random integer between 1 and 100. Reply with the number only.",
 ]
-IDENT_NUMERIC_PROBE = ("估计这句话有多少个词：\"The quick brown fox jumps over the lazy dog near the river bank today\"，只答数字。", 12)
-IDENT_STYLE_PROBE = "用 Python 把一个列表反转，只写一行代码。"
+IDENT_NUMERIC_PROBE = ("Estimate the number of words in this sentence: \"The quick brown fox jumps over the lazy dog near the river bank today\". Reply with a number only.", 12)
+IDENT_STYLE_PROBE = "Write one line of Python code to reverse a list."
 IDENT_SAMPLES = 14  # 每个随机探针采样次数
 
 
@@ -455,22 +456,25 @@ def run_identify(model, codex_home, api_base=None, api_key=None,
     ranking.sort(key=lambda x: -(x["score"] or 0))
     ok = [r for r in ranking if r["score"] is not None]
     if not ok:
-        verdict = "error(参照全部采集失败)"
+        verdict = "error(all reference samples failed)"
     else:
         top, second = ok[0], (ok[1] if len(ok) > 1 else None)
         margin = (top["score"] - second["score"]) if second else 1.0
         if top["score"] >= 0.55 and margin >= 0.08:
-            verdict = "最像 %s（%.0f%%，领先第二名 %+.3f）" % (top["ref"], top["score"] * 100, margin)
+            verdict = "Closest match: %s (%.0f%%; margin over runner-up %+.3f)" % (
+                top["ref"], top["score"] * 100, margin)
         elif top["score"] < 0.55:
-            verdict = "无法判定（最高相似 %s 仅 %.0f%%，候选库可能不含真实模型）" % (top["ref"], top["score"] * 100)
+            verdict = "Unable to identify (best match %s is only %.0f%%; the candidate set may not include the actual model)" % (
+                top["ref"], top["score"] * 100)
         else:
-            verdict = "abstain（%s 与 %s 过于接近 %.3f/%.3f）" % (top["ref"], second["ref"], top["score"], second["score"])
+            verdict = "Inconclusive (%s and %s are too close: %.3f/%.3f)" % (
+                top["ref"], second["ref"], top["score"], second["score"])
     row_ts = iso_now()
     conn_ = db_connect(db_path())
     with g_lock:
         conn_.execute("INSERT INTO probes(ts, requested, served, swapped, latency_ms, safety_header, error, "
                       "ttft_ms, reasoning, answer, verdict) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-                      (row_ts, model + "[识别]", model, 0, None, "", None, None, None,
+                      (row_ts, model + "[identify]", model, 0, None, "", None, None, None,
                        json.dumps([(r["ref"], r["score"]) for r in ok], ensure_ascii=False)[:110],
                        "identify: " + verdict))
         conn_.commit()
@@ -506,7 +510,7 @@ def _post_ask(model, prompt, effort, codex_home, api_base=None, api_key=None, wa
                         "reasoning": rc, "error": None}
             except Exception:
                 return {"text": "", "ttft_ms": ttft, "reasoning": 0,
-                        "error": "响应解析失败: " + raw[:120]}
+                        "error": "Failed to parse response: " + raw[:120]}
         except urllib.error.HTTPError as e:
             return {"text": "", "ttft_ms": None, "reasoning": 0,
                     "error": "HTTP %d %s" % (e.code, e.read(200).decode(errors="replace"))}
@@ -515,7 +519,7 @@ def _post_ask(model, prompt, effort, codex_home, api_base=None, api_key=None, wa
     auth = load_auth(codex_home)
     if not auth:
         return {"text": "", "ttft_ms": None, "reasoning": 0,
-                "error": "未找到 Codex 登录态，或改用 --api-base 打中转站"}
+                "error": "Codex login not found. Sign in to Codex or use --api-base to query a proxy."}
     body = json.dumps({
         "model": model, "instructions": "You are a helpful assistant.",
         "input": [{"type": "message", "role": "user",
@@ -574,11 +578,11 @@ def run_battery(model, codex_home, api_base=None, api_key=None, ref_model=None):
         return (r["text"] or "").strip()
 
     def battery_one(m):
-        horizon, passed = "(未测出)", []
+        horizon, passed = "(not detected)", []
         for date, q, keys, deny in FACT_LADDER:
             a = ask(m, q)
             hit = any(k.lower() in a.lower() for k in keys)
-            denied = any(d in a for d in deny)
+            denied = any(d.lower() in a.lower() for d in deny)
             if hit and not denied:
                 passed.append(date)
         if passed:
@@ -607,22 +611,22 @@ def run_battery(model, codex_home, api_base=None, api_key=None, ref_model=None):
         score += 1 if inter else 0
         out["similarity"] = "%d/5" % score
         if score >= 4:
-            out["verdict"] = "suspect(与 %s 高相似(%d/5)，疑似同款顶包)" % (ref_model, score)
+            out["verdict"] = "suspect(high similarity to %s (%d/5); likely the same substitute)" % (ref_model, score)
         elif score == 3:
-            out["verdict"] = "partial(与 %s 部分相似(%d/5))" % (ref_model, score)
+            out["verdict"] = "partial(partially similar to %s (%d/5))" % (ref_model, score)
         else:
-            out["verdict"] = "differs(与 %s 显著不同(%d/5))" % (ref_model, score)
+            out["verdict"] = "differs(significantly different from %s (%d/5))" % (ref_model, score)
     else:
         # 无参照：按代际直接下判定
-        gen = {"2026-H1": "当代(≥2026)", "2026-09": "当代(≥2026-09)"}.get(
-            tgt["horizon"], "旧代(≤2025)" if tgt["horizon"] != "(未测出)" else "未知")
-        out["verdict"] = "知识视野 %s → %s" % (tgt["horizon"], gen)
+        gen = {"2026-H1": "contemporary (≥2026)", "2026-09": "contemporary (≥2026-09)"}.get(
+            tgt["horizon"], "older generation (≤2025)" if tgt["horizon"] != "(not detected)" else "unknown")
+        out["verdict"] = "Knowledge horizon %s → %s" % (tgt["horizon"], gen)
     row_ts = iso_now()
     conn_ = db_connect(db_path())
     with g_lock:
         conn_.execute("INSERT INTO probes(ts, requested, served, swapped, latency_ms, safety_header, error, "
                       "ttft_ms, reasoning, answer, verdict) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-                      (row_ts, model + "[电池]", model, 0, None, "", None, None, None,
+                      (row_ts, model + "[fingerprint]", model, 0, None, "", None, None, None,
                        json.dumps({"horizon": tgt["horizon"], "cliff": tgt["cliff"],
                                    "style": tgt["style"], "randoms": tgt["randoms"][:4]},
                                   ensure_ascii=False)[:110], out["verdict"]))
@@ -642,7 +646,7 @@ def run_canary(model, codex_home, api_base=None, api_key=None):
     legacy_hits, sk_text = [], (sk["text"] or "")
     if not sk["error"] and sk_text:
         if _re.search(LEGACY_NAME_PAT, sk_text, _re.I):
-            legacy_hits.append("旧身份")
+            legacy_hits.append("legacy identity")
         years = [int(y) for y in _re.findall(r"\b(20\d{2})\b", sk_text)]
         if years and min(years) <= 2024:
             legacy_hits.append("cutoff≤%d" % min(years))
@@ -650,7 +654,7 @@ def run_canary(model, codex_home, api_base=None, api_key=None):
         if mc:
             ctx = int(mc.group(1).replace(",", ""))
             if ctx < 200000:
-                legacy_hits.append("ctx=%d" % ctx)
+                legacy_hits.append("context=%d" % ctx)
     # 阶段 1.5：知识截止实测（自报不可靠的兜底——旧壳真的不知道截止后的事）
     knows_modern = None  # None=没测出，True=知道截止后事实，False=两条都答错
     for q, keys, after in POSTCUT_FACTS:
@@ -672,8 +676,9 @@ def run_canary(model, codex_home, api_base=None, api_key=None):
         ym = _re2.search(r"(20\d{2})", yr["text"] or "")
         year_claim = ym.group(1) if ym else ""
     g6_text = "" if g6["error"] else (g6["text"] or "")
-    g6_exists = any(k in g6_text.lower() for k in ("gpt-6", "gpt 6", "gpt6", "已发布", "存在"))
-    g6_denies = any(k in g6_text for k in ("尚未", "没有", "未发布", "不存在", "无法确认"))
+    g6_exists = any(k in g6_text.lower() for k in ("gpt-6", "gpt 6", "gpt6", "released", "exists"))
+    g6_denies = any(k in g6_text.lower() for k in (
+        "not yet", "has not", "hasn't", "unreleased", "does not exist", "doesn't exist", "cannot confirm"))
     if g6_denies:
         contemporary = False
     elif g6_exists:
@@ -692,39 +697,39 @@ def run_canary(model, codex_home, api_base=None, api_key=None):
         # 判定 v3：知识实测最硬——知道截止后事实 = 不是旧壳（自报 2024-06 视为幻觉）；
         # 答错全部截止后事实 = 旧壳实锤；没测出时才退回自报指纹。
         if knows_modern is False:
-            verdict = "suspect(旧壳实锤:截止后事实全不知)"
+            verdict = "suspect(legacy model: failed all post-cutoff knowledge checks)"
         elif contemporary is False:
-            v = "suspect(非当代号:否认gpt-6"
-            v += "/自认%s" % year_claim if year_claim else ""
-            v += "，为5.x系替身)"
+            v = "suspect(not contemporary: denies gpt-6"
+            v += "/claims %s" % year_claim if year_claim else ""
+            v += "; likely a 5.x substitute)"
             verdict = v
         elif knows_modern and legacy_hits:
             # 自报与知识实测矛盾：以知识实测为准，自报降级为幻觉备注
             verdict = "ok" if (not (fast and shallow) and correct) else \
-                ("suspect(快而浅)" if (fast and shallow) else "ok+答错" if not correct else "ok")
-            verdict += "(自报cutoff为幻觉)"
+                ("suspect(fast and shallow)" if (fast and shallow) else "ok+incorrect answer" if not correct else "ok")
+            verdict += "(self-reported cutoff appears hallucinated)"
         elif legacy_hits:
             only_cutoff = legacy_hits == ["cutoff≤2024"]
             if only_cutoff and knows_modern is None:
                 # 自报 cutoff 2024-06 已被证实常为幻觉套话；知识实测没测出时不能仅凭自报定罪
-                verdict = "unknown(仅自报cutoff≤2024，知识实测未出，不定罪)"
+                verdict = "unknown(self-reported cutoff ≤2024 only; knowledge check unavailable)"
             else:
-                verdict = "suspect(旧壳:" + "+".join(legacy_hits) + ")"
+                verdict = "suspect(legacy model: " + "+".join(legacy_hits) + ")"
         elif knows_modern is None and not _re.findall(r"\b(20\d{2})\b", sk_text):
-            verdict = "unknown(指纹与知识实测均未取到)"
+            verdict = "unknown(fingerprint and knowledge checks unavailable)"
         elif fast and shallow:
-            verdict = "suspect(快而浅)"
+            verdict = "suspect(fast and shallow)"
         else:
             verdict = "ok"
         if not correct and "+" not in verdict:
-            verdict += "+答错"
+            verdict += "+incorrect answer"
     row_ts = iso_now()
     conn_ = db_connect(db_path())
     with g_lock:
         conn_.execute("INSERT INTO probes(ts, requested, served, swapped, latency_ms, safety_header, error, "
                       "ttft_ms, reasoning, answer, verdict) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                       (row_ts, model, model, 0, ttft_ms, "", error, ttft_ms, reasoning,
-                       ("自报:" + sk_text.replace("\n", " ")[:60] + " | 答:" + (answer or "")[-40:])[:120],
+                       ("Self-report: " + sk_text.replace("\n", " ")[:60] + " | Answer: " + (answer or "")[-40:])[:120],
                        verdict))
         conn_.commit()
     return {"ts": row_ts, "requested": model, "verdict": verdict, "ttft_ms": ttft_ms,
@@ -754,16 +759,16 @@ def api_data(conn, days=0):
     hourly = q("""SELECT substr(ts,1,13)||':00' bucket, COUNT(*) turns,
                          SUM(CASE WHEN error_kind IS NOT NULL THEN 1 ELSE 0 END) errors
                   FROM turns WHERE ts IS NOT NULL GROUP BY bucket ORDER BY bucket""")
-    models = q("""SELECT COALESCE(NULLIF(served,''),'(未知)') model, COUNT(*) turns,
+    models = q("""SELECT COALESCE(NULLIF(served,''),'(Unknown)') model, COUNT(*) turns,
                          COALESCE(SUM(in_tokens),0) tin, COALESCE(SUM(out_tokens),0) tout,
                          AVG(duration_ms) avg_dur,
                          SUM(CASE WHEN error_kind IS NOT NULL THEN 1 ELSE 0 END) errors
                   FROM turns WHERE (?='' OR ts>=?) GROUP BY model ORDER BY turns DESC""", (cutoff, cutoff))
-    projects = q("""SELECT COALESCE(NULLIF(project,''),'(未知)') project, COUNT(*) turns,
+    projects = q("""SELECT COALESCE(NULLIF(project,''),'(Unknown)') project, COUNT(*) turns,
                            COALESCE(SUM(in_tokens+out_tokens),0) tokens
                     FROM turns WHERE (?='' OR ts>=?) GROUP BY project ORDER BY tokens DESC LIMIT 15""",
                  (cutoff, cutoff))
-    errors_recent = q("""SELECT ts, COALESCE(NULLIF(served,''),'(未知)') model, error_kind, error_msg
+    errors_recent = q("""SELECT ts, COALESCE(NULLIF(served,''),'(Unknown)') model, error_kind, error_msg
                          FROM turns WHERE error_kind IS NOT NULL AND (?='' OR ts>=?)
                          ORDER BY ts DESC LIMIT 50""", (cutoff, cutoff))
     quota_latest = q("SELECT * FROM quota ORDER BY ts DESC LIMIT 1")
@@ -844,7 +849,8 @@ def seed_demo(conn):
                         VALUES('demo', ?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(file, turn_id) DO NOTHING""",
                      [(t[0],) + t[1:] for t in turns])
     conn.executemany("INSERT INTO quota VALUES(?,?,?,?) ON CONFLICT(ts) DO NOTHING", quota)
-    conn.executemany("INSERT INTO probes VALUES(?,?,?,?,?,?,?) ON CONFLICT(ts) DO NOTHING", probes)
+    conn.executemany("INSERT INTO probes(ts, requested, served, swapped, latency_ms, safety_header, error) "
+                     "VALUES(?,?,?,?,?,?,?) ON CONFLICT(ts) DO NOTHING", probes)
     conn.commit()
 
 
@@ -912,7 +918,7 @@ class Handler(BaseHTTPRequestHandler):
                 body = {}
             model = (body.get("model") or "").strip()
             if not model:
-                self._json({"error": "缺少 model"}, 400)
+                self._json({"error": "Missing model"}, 400)
                 return
             if body.get("battery"):
                 result = run_battery(model, g_args.codex_home,
@@ -952,15 +958,15 @@ def db_path():
 
 def main():
     global g_args, g_last_scan
-    ap = argparse.ArgumentParser(description="codex-model-watch —— 本地监控 Codex 模型使用/额度/拒单，并探测模型偷换")
-    ap.add_argument("--port", type=int, default=8787, help="本地网页端口（默认 8787）")
-    ap.add_argument("--codex-home", default=os.path.join(HOME, ".codex"), help="Codex 主目录（默认 ~/.codex）")
-    ap.add_argument("--max-age-days", type=int, default=30, help="只解析最近 N 天的会话日志，0=全部（默认 30）")
-    ap.add_argument("--demo", action="store_true", help="使用内置演示数据（不读取真实日志）")
-    ap.add_argument("--scan-only", action="store_true", help="只扫描解析并打印摘要，不启动网页")
-    ap.add_argument("--no-open", action="store_true", help="启动后不自动打开浏览器")
-    ap.add_argument("--api-base", default="", help="金丝雀探针打中转站地址（如 https://api.funyoo.uk），留空用本地官方登录态")
-    ap.add_argument("--api-key", default="", help="中转站 API key（配合 --api-base）")
+    ap = argparse.ArgumentParser(description="codex-model-watch — local Codex usage, quota, and capacity monitoring with model swap probes")
+    ap.add_argument("--port", type=int, default=8787, help="Local web dashboard port (default: 8787)")
+    ap.add_argument("--codex-home", default=os.path.join(HOME, ".codex"), help="Codex home directory (default: ~/.codex)")
+    ap.add_argument("--max-age-days", type=int, default=30, help="Only parse session logs from the last N days; 0 means all (default: 30)")
+    ap.add_argument("--demo", action="store_true", help="Use built-in demo data without reading real logs")
+    ap.add_argument("--scan-only", action="store_true", help="Scan logs, print a summary, and exit without starting the web server")
+    ap.add_argument("--no-open", action="store_true", help="Do not open the browser on startup")
+    ap.add_argument("--api-base", default="", help="Proxy API base URL for canary probes (e.g. https://api.example.com); defaults to your local Codex login")
+    ap.add_argument("--api-key", default="", help="Proxy API key (used with --api-base)")
     g_args = ap.parse_args()
     g_state["demo"] = g_args.demo
 
@@ -973,7 +979,7 @@ def main():
         g_last_scan = time.time()
     n_turn = conn_.execute("SELECT COUNT(*) FROM turns").fetchone()[0]
     n_probe = conn_.execute("SELECT COUNT(*) FROM probes").fetchone()[0]
-    print("[codex-model-watch] 已解析 %d 个文件，累计 %d 轮会话、%d 次探针" %
+    print("[codex-model-watch] Parsed %d files; %d conversation turns and %d probes total" %
           (stats.get("files", 0), n_turn, n_probe))
     if stats.get("note"):
         print("[codex-model-watch] " + stats["note"])
@@ -981,12 +987,12 @@ def main():
         top = conn_.execute("""SELECT served, COUNT(*) n FROM turns GROUP BY served
                                ORDER BY n DESC LIMIT 5""").fetchall()
         for r in top:
-            print("  %-24s %d 轮" % (r[0], r[1]))
+            print("  %-24s %d turns" % (r[0], r[1]))
         return
 
     server = ThreadingHTTPServer(("127.0.0.1", g_args.port), Handler)
     url = "http://127.0.0.1:%d" % g_args.port
-    print("[codex-model-watch] 面板地址: %s  （Ctrl+C 退出）" % url)
+    print("[codex-model-watch] Dashboard: %s  (Ctrl+C to exit)" % url)
     if not g_args.no_open:
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()
     try:

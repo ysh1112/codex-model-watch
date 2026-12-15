@@ -1,6 +1,8 @@
 # codex-model-watch
 
-[中文](README.md) | **English**
+**中文** ([README.md](README.md)) | **English**
+
+Use the language button in the dashboard's upper-right corner to switch between Chinese and English. Your choice is saved in the current browser.
 
 A fully local dashboard for Codex: model usage, 5h/7d quota windows, capacity rejections — plus an active probe that catches silent model swaps (you asked for A, the server served B). Pure Python stdlib, 100% local.
 
@@ -103,10 +105,12 @@ incrementally — nothing is counted twice.
 ## Using the probe
 
 1. Log in with Codex normally once (so `~/.codex/auth.json` exists and is fresh);
-2. Open the dashboard, type the model to verify in the "偷换探针" section (e.g. `gpt-6-astra`);
+2. Open the dashboard and enter the model to verify in the "Model swap probes" section (e.g. `gpt-6-astra`);
 3. Click the probe button — within seconds you get **requested X → actually served Y**;
 4. Probe history accumulates into a swap rate; schedule it (e.g. every 2 hours) to map the
    swap windows across the day.
+
+To check whether the server is reporting the model's identity accurately, click **Deep canary**. It cross-checks identity fingerprints, post-cutoff knowledge, reasoning depth, and answer correctness. This takes longer and uses more quota than the quick probe.
 
 ## Privacy
 
@@ -122,6 +126,7 @@ incrementally — nothing is counted twice.
   Codex CLI 0.153–0.155);
 - A probe result only describes that instant — during capacity crunches swapping turns
   on and off dynamically.
+- The dashboard supports Chinese and English; the selected language is stored in the browser.
 
 ## License
 
