@@ -198,17 +198,19 @@ class _ZstdOutBuffer(ctypes.Structure):
 
 
 def _iter_zstd_lines(path):
-    """Yield UTF-8 lines from a Zstandard stream using the stdlib or libzstd."""
+    """Yield UTF-8 lines from a Zstandard stream using available decoders."""
     for module_name in ("compression.zstd", "zstandard"):
         try:
             if module_name == "compression.zstd":
-                from compression.zstd import ZstdDecompressor
+                from compression import zstd
+                reader_factory = lambda source: zstd.open(source, "rb")
             else:
                 from zstandard import ZstdDecompressor
+                reader_factory = lambda source: ZstdDecompressor().stream_reader(source)
         except ImportError:
             continue
         with open(path, "rb") as source:
-            with ZstdDecompressor().stream_reader(source) as reader:
+            with reader_factory(source) as reader:
                 pending = bytearray()
                 while True:
                     chunk = reader.read(131072)

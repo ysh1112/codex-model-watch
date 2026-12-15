@@ -1,9 +1,13 @@
 import ctypes
 import ctypes.util
+import io
 import json
 import os
+import sys
 import tempfile
+import types
 import unittest
+from unittest import mock
 
 import codex_model_watch as watch
 
@@ -39,6 +43,34 @@ def turn_event(turn_id, model):
         "type": "turn_context",
         "payload": {"turn_id": turn_id, "model": model, "cwd": "/tmp/project"},
     }).encode("utf-8") + b"\n"
+
+
+class StdlibZstdCompatibilityTests(unittest.TestCase):
+    def test_uses_compression_zstd_open_api(self):
+        compressed_content = turn_event("stdlib-turn", "stdlib-model")
+        zstd_module = types.ModuleType("compression.zstd")
+        zstd_module.open = mock.Mock(
+            side_effect=lambda source, mode: io.BytesIO(compressed_content)
+        )
+        compression_module = types.ModuleType("compression")
+        compression_module.__path__ = []
+        compression_module.zstd = zstd_module
+
+        with tempfile.NamedTemporaryFile() as compressed_file:
+            with mock.patch.dict(sys.modules, {
+                "compression": compression_module,
+                "compression.zstd": zstd_module,
+            }):
+                with mock.patch.object(
+                    watch.ctypes.util, "find_library",
+                    side_effect=AssertionError("stdlib decoder should be used"),
+                ):
+                    self.assertEqual(
+                        list(watch._iter_zstd_lines(compressed_file.name)),
+                        [compressed_content.decode("utf-8").rstrip("\n")],
+                    )
+
+        zstd_module.open.assert_called_once()
 
 
 @unittest.skipUnless(ctypes.util.find_library("zstd"), "libzstd is not installed")
