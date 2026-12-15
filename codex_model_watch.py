@@ -4,7 +4,8 @@
 codex-model-watch —— 本地监控 Codex 的模型使用、额度水位、容量拒单，并主动探测模型偷换。
 
 原理（详见 README）：
-  1. 日志侧：Codex 会把每一轮会话写入 ~/.codex/sessions/**/*.jsonl（rollout 文件）。
+  1. 日志侧：Codex 会把会话写入 ~/.codex/sessions/ 或 archived_sessions/ 下的
+     .jsonl / .jsonl.zst rollout 文件。
      本工具无侵入地增量解析这些文件，得到：每个 turn 实际生效的模型（turn_context.model）、
      token 用量（token_usage_record）、时长、容量拒单错误（task_complete.error，例如
      "Selected model is at capacity"）、以及额度水位（token_count.rate_limits 里的
@@ -26,6 +27,8 @@ codex-model-watch —— 本地监控 Codex 的模型使用、额度水位、容
 所有数据只存在本机（SQLite），面板为本地网页，没有任何遥测。
 """
 import argparse
+import ctypes
+import ctypes.util
 import glob
 import json
 import os
@@ -186,13 +189,126 @@ def parse_lines(lines, file_key, conn, stats):
                              "ON CONFLICT(ts) DO NOTHING", (ts, prim, sec, json.dumps(rl)))
 
 
+class _ZstdInBuffer(ctypes.Structure):
+    _fields_ = [("src", ctypes.c_void_p), ("size", ctypes.c_size_t), ("pos", ctypes.c_size_t)]
+
+
+class _ZstdOutBuffer(ctypes.Structure):
+    _fields_ = [("dst", ctypes.c_void_p), ("size", ctypes.c_size_t), ("pos", ctypes.c_size_t)]
+
+
+def _iter_zstd_lines(path):
+    """Yield UTF-8 lines from a Zstandard stream using the stdlib or libzstd."""
+    for module_name in ("compression.zstd", "zstandard"):
+        try:
+            if module_name == "compression.zstd":
+                from compression.zstd import ZstdDecompressor
+            else:
+                from zstandard import ZstdDecompressor
+        except ImportError:
+            continue
+        with open(path, "rb") as source:
+            with ZstdDecompressor().stream_reader(source) as reader:
+                pending = bytearray()
+                while True:
+                    chunk = reader.read(131072)
+                    if not chunk:
+                        break
+                    pending.extend(chunk)
+                    while True:
+                        newline = pending.find(b"\n")
+                        if newline < 0:
+                            break
+                        yield bytes(pending[:newline]).decode("utf-8", errors="replace")
+                        del pending[:newline + 1]
+                if pending:
+                    yield bytes(pending).decode("utf-8", errors="replace")
+        return
+
+    library_name = ctypes.util.find_library("zstd")
+    if not library_name:
+        raise RuntimeError(
+            "Cannot read compressed Codex logs: install libzstd or the Python 'zstandard' package"
+        )
+    lib = ctypes.CDLL(library_name)
+    lib.ZSTD_createDStream.restype = ctypes.c_void_p
+    lib.ZSTD_freeDStream.argtypes = [ctypes.c_void_p]
+    lib.ZSTD_freeDStream.restype = ctypes.c_size_t
+    lib.ZSTD_initDStream.argtypes = [ctypes.c_void_p]
+    lib.ZSTD_initDStream.restype = ctypes.c_size_t
+    lib.ZSTD_decompressStream.argtypes = [
+        ctypes.c_void_p, ctypes.POINTER(_ZstdOutBuffer), ctypes.POINTER(_ZstdInBuffer)
+    ]
+    lib.ZSTD_decompressStream.restype = ctypes.c_size_t
+    lib.ZSTD_isError.argtypes = [ctypes.c_size_t]
+    lib.ZSTD_isError.restype = ctypes.c_uint
+    lib.ZSTD_getErrorName.argtypes = [ctypes.c_size_t]
+    lib.ZSTD_getErrorName.restype = ctypes.c_char_p
+
+    def checked(result):
+        if lib.ZSTD_isError(result):
+            message = lib.ZSTD_getErrorName(result).decode("utf-8", errors="replace")
+            raise RuntimeError("Cannot decompress %s: %s" % (path, message))
+        return result
+
+    stream = lib.ZSTD_createDStream()
+    if not stream:
+        raise RuntimeError("Could not initialize Zstandard decompressor")
+    pending = bytearray()
+    remaining = 0
+    try:
+        checked(lib.ZSTD_initDStream(stream))
+        with open(path, "rb") as source:
+            while True:
+                chunk = source.read(131072)
+                if not chunk:
+                    break
+                source_buffer = ctypes.create_string_buffer(chunk)
+                input_buffer = _ZstdInBuffer(
+                    ctypes.cast(source_buffer, ctypes.c_void_p), len(chunk), 0
+                )
+                while input_buffer.pos < input_buffer.size:
+                    output_buffer_data = ctypes.create_string_buffer(131072)
+                    output_buffer = _ZstdOutBuffer(
+                        ctypes.cast(output_buffer_data, ctypes.c_void_p),
+                        len(output_buffer_data), 0
+                    )
+                    previous_position = input_buffer.pos
+                    remaining = checked(lib.ZSTD_decompressStream(
+                        stream, ctypes.byref(output_buffer), ctypes.byref(input_buffer)
+                    ))
+                    pending.extend(output_buffer_data.raw[:output_buffer.pos])
+                    while True:
+                        newline = pending.find(b"\n")
+                        if newline < 0:
+                            break
+                        yield bytes(pending[:newline]).decode("utf-8", errors="replace")
+                        del pending[:newline + 1]
+                    if input_buffer.pos == previous_position and output_buffer.pos == 0:
+                        raise RuntimeError("Zstandard decompressor made no progress for " + path)
+        if remaining:
+            raise RuntimeError("Truncated Zstandard log: " + path)
+        if pending:
+            yield bytes(pending).decode("utf-8", errors="replace")
+    finally:
+        lib.ZSTD_freeDStream(stream)
+
+
 def scan_sessions(conn, codex_home, max_age_days):
-    """增量扫描 sessions 目录；返回统计。"""
-    sessions_dir = os.path.join(codex_home, "sessions")
-    if not os.path.isdir(sessions_dir):
-        return {"files": 0, "turns": 0, "errors": 0, "note": "Sessions directory not found: " + sessions_dir}
-    pattern = os.path.join(sessions_dir, "**", "*.jsonl")
-    files = glob.glob(pattern, recursive=True)
+    """Incrementally scan active and archived session logs."""
+    session_dirs = [
+        os.path.join(codex_home, "sessions"),
+        os.path.join(codex_home, "archived_sessions"),
+    ]
+    existing_dirs = [directory for directory in session_dirs if os.path.isdir(directory)]
+    if not existing_dirs:
+        return {"files": 0, "turns": 0, "errors": 0,
+                "note": "Session directories not found under " + codex_home}
+    files = []
+    for directory in existing_dirs:
+        files.extend(glob.glob(os.path.join(directory, "**", "*.jsonl"), recursive=True))
+        files.extend(glob.glob(os.path.join(directory, "**", "*.jsonl.zst"), recursive=True))
+    files = sorted(set(files))
     cutoff_ts = 0
     if max_age_days > 0:
         cutoff = time.time() - max_age_days * 86400
@@ -205,10 +321,13 @@ def scan_sessions(conn, codex_home, max_age_days):
         except OSError:
             continue
         row = conn.execute("SELECT offset, mtime, size, lines FROM files WHERE path=?", (fp,)).fetchone()
-        # 续读策略：文件被截断/重写则从头解析，否则从上次 offset 续读新增部分
+        compressed = fp.endswith(".jsonl.zst")
+        # Compressed files cannot safely resume at a byte offset; reparse them if changed.
         start, resume, unchanged = 0, False, False
         if row:
-            if st.st_size > row["offset"]:
+            if compressed:
+                unchanged = st.st_size == row["size"] and row["mtime"] == st.st_mtime
+            elif st.st_size > row["offset"]:
                 start, resume = row["offset"], True
             elif st.st_size == row["offset"] and row["mtime"] == st.st_mtime:
                 unchanged = True
@@ -217,27 +336,42 @@ def scan_sessions(conn, codex_home, max_age_days):
         if not resume:
             conn.execute("DELETE FROM turns WHERE file=?", (fp,))
             start = 0
-        with open(fp, "rb") as fh:
-            fh.seek(start)
-            consumed, lines = 0, []
-            while True:
-                chunk = fh.readline()
-                if not chunk:
-                    break
-                consumed += len(chunk)
-                lines.append(chunk)
-            # 最后一行可能不完整，回退 offset 到最后一个完整换行
-            if lines and not lines[-1].endswith(b"\n"):
-                tail = lines.pop()
-                consumed -= len(tail)
-            if lines:
-                text = b"".join(lines).decode("utf-8", errors="replace")
-                parse_lines(text.splitlines(), fp, conn, stats)
-        old_lines = row["lines"] if (row and resume) else 0
+        if compressed:
+            line_count = 0
+            batch = []
+            for line in _iter_zstd_lines(fp):
+                batch.append(line)
+                line_count += 1
+                if len(batch) >= 1000:
+                    parse_lines(batch, fp, conn, stats)
+                    batch.clear()
+            if batch:
+                parse_lines(batch, fp, conn, stats)
+            consumed = st.st_size
+            old_lines = 0
+        else:
+            with open(fp, "rb") as fh:
+                fh.seek(start)
+                consumed, lines = 0, []
+                while True:
+                    chunk = fh.readline()
+                    if not chunk:
+                        break
+                    consumed += len(chunk)
+                    lines.append(chunk)
+                # The final line may be incomplete; resume at the last full newline.
+                if lines and not lines[-1].endswith(b"\n"):
+                    tail = lines.pop()
+                    consumed -= len(tail)
+                if lines:
+                    text = b"".join(lines).decode("utf-8", errors="replace")
+                    parse_lines(text.splitlines(), fp, conn, stats)
+            line_count = len(lines)
+            old_lines = row["lines"] if (row and resume) else 0
         conn.execute("""INSERT INTO files(path, offset, size, mtime, lines) VALUES(?,?,?,?,?)
                         ON CONFLICT(path) DO UPDATE SET offset=excluded.offset, size=excluded.size,
                           mtime=excluded.mtime, lines=excluded.lines""",
-                     (fp, start + consumed, st.st_size, st.st_mtime, old_lines + len(lines)))
+                     (fp, start + consumed, st.st_size, st.st_mtime, old_lines + line_count))
         stats["files"] += 1
     conn.commit()
     return stats
@@ -961,7 +1095,7 @@ def main():
     ap = argparse.ArgumentParser(description="codex-model-watch — local Codex usage, quota, and capacity monitoring with model swap probes")
     ap.add_argument("--port", type=int, default=8787, help="Local web dashboard port (default: 8787)")
     ap.add_argument("--codex-home", default=os.path.join(HOME, ".codex"), help="Codex home directory (default: ~/.codex)")
-    ap.add_argument("--max-age-days", type=int, default=30, help="Only parse session logs from the last N days; 0 means all (default: 30)")
+    ap.add_argument("--max-age-days", type=int, default=0, help="Only parse session logs from the last N days; 0 means all (default: 0)")
     ap.add_argument("--demo", action="store_true", help="Use built-in demo data without reading real logs")
     ap.add_argument("--scan-only", action="store_true", help="Scan logs, print a summary, and exit without starting the web server")
     ap.add_argument("--no-open", action="store_true", help="Do not open the browser on startup")
