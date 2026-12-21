@@ -483,7 +483,6 @@ def _post_ask(model, prompt, effort, codex_home, api_base=None, api_key=None, wa
     中转通道取推理字符数（阈值在使用侧放大）。"""
     import urllib.request
     import urllib.error
-    import re as _re
     t0 = time.time()
     if api_base:
         url = api_base.rstrip("/") + "/v1/chat/completions"
@@ -496,25 +495,30 @@ def _post_ask(model, prompt, effort, codex_home, api_base=None, api_key=None, wa
         try:
             resp = urllib.request.urlopen(req, timeout=180)
             raw = resp.read().decode(errors="replace")
-            ttft = int((time.time() - t0) * 1000)  # 非流式只能拿总时长当上界
+            total_ms = int((time.time() - t0) * 1000)
+            ttft = total_ms  # 非流式只能拿总时长当上界
             try:
                 d = json.loads(raw)
                 msg = (d.get("choices") or [{}])[0].get("message") or {}
                 rc = len(str(msg.get("reasoning_content") or msg.get("reasoning") or "")) \
                     if want_reasoning else 0
                 return {"text": str(msg.get("content") or "").strip(), "ttft_ms": ttft,
-                        "reasoning": rc, "error": None}
+                        "total_ms": total_ms, "reasoning": rc, "served": d.get("model") or "",
+                        "safety_header": "", "error": None}
             except Exception:
-                return {"text": "", "ttft_ms": ttft, "reasoning": 0,
-                        "error": "响应解析失败: " + raw[:120]}
+                return {"text": "", "ttft_ms": ttft, "total_ms": total_ms, "reasoning": 0,
+                        "served": "", "safety_header": "", "error": "响应解析失败: " + raw[:120]}
         except urllib.error.HTTPError as e:
-            return {"text": "", "ttft_ms": None, "reasoning": 0,
+            return {"text": "", "ttft_ms": None, "total_ms": None, "reasoning": None,
+                    "served": "", "safety_header": "",
                     "error": "HTTP %d %s" % (e.code, e.read(200).decode(errors="replace"))}
         except Exception as e:
-            return {"text": "", "ttft_ms": None, "reasoning": 0, "error": str(e)[:200]}
+            return {"text": "", "ttft_ms": None, "total_ms": None, "reasoning": None,
+                    "served": "", "safety_header": "", "error": str(e)[:200]}
     auth = load_auth(codex_home)
     if not auth:
-        return {"text": "", "ttft_ms": None, "reasoning": 0,
+        return {"text": "", "ttft_ms": None, "total_ms": None, "reasoning": None,
+                "served": "", "safety_header": "",
                 "error": "未找到 Codex 登录态，或改用 --api-base 打中转站"}
     body = json.dumps({
         "model": model, "instructions": "You are a helpful assistant.",
@@ -532,36 +536,101 @@ def _post_ask(model, prompt, effort, codex_home, api_base=None, api_key=None, wa
         req.add_header(k, v)
     try:
         resp = urllib.request.urlopen(req, timeout=180)
-        buf, got_first = b"", False
+        safety = resp.headers.get("x-codex-safety-buffering-enabled", "") or ""
+        got_first, ttft, reasoning, served = False, None, None, ""
+        text_parts = []
+        total_bytes = 0
+        completed, stream_error = False, None
         while True:
-            chunk = resp.read(2048)
-            if not chunk:
+            raw_line = resp.readline()
+            if not raw_line:
                 break
-            buf += chunk
-            if not got_first and (b"response.output_item" in buf or b"delta" in buf):
-                got_first, ttft = True, int((time.time() - t0) * 1000)
-            if b"response.completed" in buf:
+            total_bytes += len(raw_line)
+            if total_bytes > 4000000:
+                stream_error = "SSE 响应超过 4MB 上限（未收到 response.completed）"
                 break
-            if len(buf) > 2000000:
+            line = raw_line.decode("utf-8", errors="replace").strip()
+            if not line.startswith("data:"):
+                continue
+            payload = line[5:].strip()
+            if not payload or payload == "[DONE]":
+                continue
+            try:
+                ev = json.loads(payload)
+            except Exception:
+                continue
+            ev_type = ev.get("type") or ""
+            if ev_type == "response.created" and not served:
+                served = (ev.get("response") or {}).get("model") or ""
+            elif ev_type == "response.output_text.delta":
+                delta = ev.get("delta")
+                if isinstance(delta, str) and delta:
+                    if not got_first:
+                        got_first, ttft = True, int((time.time() - t0) * 1000)
+                    text_parts.append(delta)
+            elif ev_type == "response.output_text.done":
+                done_text = ev.get("text")
+                if isinstance(done_text, str) and done_text:
+                    if not got_first:
+                        got_first, ttft = True, int((time.time() - t0) * 1000)
+                    if not text_parts:
+                        text_parts.append(done_text)
+            elif ev_type == "response.completed":
+                completed = True
+                r_obj = ev.get("response") or {}
+                if r_obj.get("model"):
+                    served = r_obj.get("model")
+                usage = r_obj.get("usage") or {}
+                out_det = usage.get("output_tokens_details") or {}
+                rt = out_det.get("reasoning_tokens")
+                if want_reasoning and rt is not None:
+                    reasoning = int(rt)
+                if not text_parts:
+                    for item in (r_obj.get("output") or []):
+                        if not isinstance(item, dict) or item.get("type") != "message":
+                            continue
+                        for c in (item.get("content") or []):
+                            if isinstance(c, dict) and c.get("type") == "output_text" and c.get("text"):
+                                text_parts.append(str(c["text"]))
                 break
-        text = buf.decode(errors="replace")
-        m = _re.search(r'"reasoning_tokens"\s*:\s*(\d+)', text)
-        reasoning = int(m.group(1)) if (m and want_reasoning) else 0
-        acc = "".join(_re.findall(r'"delta"\s*:\s*"((?:[^"\\]|\\.)*)"', text))
-        # 只反转义常见序列：对 UTF-8 中文整体 unicode_escape 会打乱多字节字符
-        for a, b in (("\\n", "\n"), ("\\t", "\t"), ('\\"', '"'), ("\\\\", "\\")):
-            acc = acc.replace(a, b)
-        return {"text": acc.strip(), "ttft_ms": ttft if got_first else int((time.time() - t0) * 1000),
-                "reasoning": reasoning, "error": None}
+            elif ev_type == "response.failed":
+                r_obj = ev.get("response") or {}
+                if r_obj.get("model"):
+                    served = r_obj.get("model")
+                err_obj = r_obj.get("error") or {}
+                msg = err_obj.get("message") or err_obj.get("code") or "response.failed"
+                stream_error = "response.failed: %s" % str(msg)[:180]
+                break
+            elif ev_type == "response.incomplete":
+                r_obj = ev.get("response") or {}
+                if r_obj.get("model"):
+                    served = r_obj.get("model")
+                reason = (r_obj.get("incomplete_details") or {}).get("reason") or "incomplete"
+                stream_error = "response.incomplete: %s" % str(reason)[:180]
+                break
+            elif ev_type == "error":
+                err_obj = ev.get("error") if isinstance(ev.get("error"), dict) else ev
+                msg = err_obj.get("message") or err_obj.get("code") or "SSE error"
+                stream_error = "SSE error: %s" % str(msg)[:180]
+                break
+        total_ms = int((time.time() - t0) * 1000)
+        acc = "".join(text_parts)
+        if not completed and not stream_error:
+            stream_error = "SSE 流意外中断（未收到 response.completed）"
+        return {"text": acc.strip(), "ttft_ms": ttft if got_first else (None if stream_error else total_ms),
+                "total_ms": total_ms, "reasoning": reasoning, "served": served,
+                "safety_header": safety, "error": stream_error}
     except urllib.error.HTTPError as e:
         try:
             detail = e.read(300).decode(errors="replace")
         except Exception:
             detail = ""
-        return {"text": "", "ttft_ms": None, "reasoning": 0,
+        return {"text": "", "ttft_ms": None, "total_ms": None, "reasoning": None,
+                "served": "", "safety_header": "",
                 "error": "HTTP %d %s" % (e.code, detail[:200])}
     except Exception as e:
-        return {"text": "", "ttft_ms": None, "reasoning": 0, "error": str(e)[:200]}
+        return {"text": "", "ttft_ms": None, "total_ms": None, "reasoning": None,
+                "served": "", "safety_header": "", "error": str(e)[:200]}
 
 
 def run_battery(model, codex_home, api_base=None, api_key=None, ref_model=None):
@@ -680,15 +749,18 @@ def run_canary(model, codex_home, api_base=None, api_key=None):
         contemporary = True
     # 阶段 2：推理金丝雀
     ca = _post_ask(model, CANARY_QUESTION, "high", codex_home, api_base, api_key, want_reasoning=True)
-    ttft_ms, reasoning, answer = ca["ttft_ms"], ca["reasoning"], ca["text"]
+    ttft_ms, total_ms, reasoning, answer = ca["ttft_ms"], ca.get("total_ms"), ca["reasoning"], ca["text"]
+    served = ca.get("served") or ""
+    swapped = 1 if (served and model and served != model) else 0
+    safety_header = ca.get("safety_header") or ""
     error = ca["error"] or sk["error"]
     correct = EXPECT_ANSWER in (answer or "")[-40:]
     if error:
         verdict = "error"
     else:
         fast = (ttft_ms or 0) < CANARY_TTFT_SUSPECT_MS
-        # 官方通道有真 reasoning_tokens；中转通道是字符数，阈值放大 5 倍
-        shallow = (reasoning or 0) < (CANARY_REASON_SUSPECT * (1 if api_base else 5))
+        # 官方通道有真 reasoning_tokens；中转通道是字符数，阈值放大 5 倍；未上报推理量时不按浅推理误判
+        shallow = (reasoning is not None) and (reasoning < (CANARY_REASON_SUSPECT * (5 if api_base else 1)))
         # 判定 v3：知识实测最硬——知道截止后事实 = 不是旧壳（自报 2024-06 视为幻觉）；
         # 答错全部截止后事实 = 旧壳实锤；没测出时才退回自报指纹。
         if knows_modern is False:
@@ -723,12 +795,13 @@ def run_canary(model, codex_home, api_base=None, api_key=None):
     with g_lock:
         conn_.execute("INSERT INTO probes(ts, requested, served, swapped, latency_ms, safety_header, error, "
                       "ttft_ms, reasoning, answer, verdict) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-                      (row_ts, model, model, 0, ttft_ms, "", error, ttft_ms, reasoning,
+                      (row_ts, model, served, swapped, total_ms or ttft_ms, safety_header, error, ttft_ms, reasoning,
                        ("自报:" + sk_text.replace("\n", " ")[:60] + " | 答:" + (answer or "")[-40:])[:120],
                        verdict))
         conn_.commit()
-    return {"ts": row_ts, "requested": model, "verdict": verdict, "ttft_ms": ttft_ms,
-            "reasoning": reasoning, "answer_tail": (answer or "")[-40:],
+    return {"ts": row_ts, "requested": model, "served": served, "swapped": bool(swapped),
+            "safety_header": safety_header, "verdict": verdict, "ttft_ms": ttft_ms,
+            "total_ms": total_ms or ttft_ms, "reasoning": reasoning, "answer_tail": (answer or "")[-40:],
             "self_report": sk_text[:160], "legacy_hits": legacy_hits,
             "correct": correct, "error": error}
 
